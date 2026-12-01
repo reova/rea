@@ -1,3 +1,4 @@
+import { projectEvtxArchiveView } from "./evtxArchiveView.js";
 import { projectWebSourceLocationView } from "./webSourceLocationView.js";
 import { projectNativeProcedureReferencesView } from "./nativeProcedureReferencesView.js";
 import { projectPlaywrightTraceView } from "./playwrightTraceView.js";
@@ -33,10 +34,7 @@ import { projectOciImageLayoutView } from "./ociImageLayoutView.js";
 import { projectNativeExportsView } from "./nativeExportsView.js";
 import { projectElfDependenciesView } from "./elfDependenciesView.js";
 import { projectByteEntropyView } from "./byteEntropyView.js";
-import {
-  createAnalysisViewResultReader,
-  parentArtifactPath,
-} from "./analysisViewParent.js";
+import { createAnalysisViewResultReader } from "./analysisViewParent.js";
 import { projectJavaScriptRoutesView } from "./javascriptRoutesView.js";
 import { projectWebBundleView } from "./webBundleView.js";
 import { projectSourceToBundleView } from "./sourceToBundleView.js";
@@ -64,10 +62,7 @@ import { projectBrowserScenarioView } from "./browserScenarioView.js";
 import { projectNativeLoadImageView } from "./nativeLoadImageView.js";
 import { projectDesktopApplicationView } from "./desktopApplicationView.js";
 
-import {
-  unsupportedTarget,
-  AnalysisTargetFailureError,
-} from "../analysisErrorCore.js";
+import { AnalysisInputError } from "../analysisErrorCore.js";
 import {
   INSPECT_ANALYSIS_VIEW_OPERATION,
   analysisViewInputError,
@@ -168,19 +163,23 @@ const readFunctionDossierParent = createAnalysisViewResultReader(
   functionDossierSchema,
 );
 
+/**
+ * Every parent reads as an exact Evidence JSON page, so a parent without a
+ * projector for the requested view refuses the view kind, not the record.
+ */
 const unsupportedParent = (
   parent: AnalysisViewParent,
-): AnalysisTargetFailureError =>
-  unsupportedTarget(
+  view: AnalysisViewRequest,
+): AnalysisInputError =>
+  new AnalysisInputError(
     INSPECT_ANALYSIS_VIEW_OPERATION,
-    parentArtifactPath(parent),
-    "evidence",
-    `Parent Evidence operation ${JSON.stringify(parent.operation)} does not support analysis views. For an analysis view, select completed Evidence from a supported parent operation and a compatible view; for a summary receipt, use normalized_result.parent_evidence_id. To read this record, use the complete Evidence directly; complete bundle delivery may exceed the MCP response budget.`,
     {
-      related: {
-        operations: ["get_evidence_bundle", "export_evidence_bundle"],
-      },
+      conformsToInputContract: true,
+      userMessage: `Parent Evidence operation ${JSON.stringify(parent.operation)} does not support the ${JSON.stringify(view.kind)} analysis view.`,
+      remediationAction:
+        'To read this record, retry with view {"kind": "evidence-json"} and follow coverage.next_offset; the pages joined in offset order are the complete record. For a summary receipt, use its normalized_result.parent_evidence_id.',
     },
+    [{ path: ["view", "kind"], reason: "invalid_value" }],
   );
 
 /** Check a projector result against the result union before sealing it. */
@@ -202,6 +201,7 @@ const retain = (
 ): readonly [string, RetainedViewProjector] => [operation, project];
 
 const retainedViewProjectors = new Map<string, RetainedViewProjector>([
+  retain("inspect_evtx_archive", projectEvtxArchiveView),
   retain("procedure_pseudo_code", projectProcedurePseudocodeView),
   retain("inspect_native_instruction", projectNativeInstructionReferencesView),
   retain("trace_feature", projectNativeFeatureTraceView),
@@ -447,5 +447,5 @@ export const projectAnalysisView = (
     const projected = project(parent, view);
     return sealProjected(projected);
   }
-  return err(unsupportedParent(parent));
+  return err(unsupportedParent(parent, view));
 };

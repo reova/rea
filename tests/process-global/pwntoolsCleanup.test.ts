@@ -15,6 +15,7 @@ import {
   createTestWorkspace,
   removeTestWorkspace,
 } from "../support/workspace/workspaceFixture.js";
+import { expectProcessRunning } from "../support/process/observePosixProcess.js";
 
 const supportedHost = process.platform !== "win32";
 
@@ -120,7 +121,7 @@ it.runIf(supportedHost)(
     if (pid === undefined)
       throw new Error("The fixture did not acquire a process");
     const workerPid = pid;
-    expect(() => process.kill(workerPid, 0)).not.toThrow();
+    await expectProcessRunning(workerPid);
     expect(await readFile(join(ownedPath, "object.snapshot"), "utf8")).toBe(
       "source-owned-seam-bytes",
     );
@@ -138,7 +139,9 @@ it.runIf(supportedHost)(
     await expect(provider.close()).rejects.toMatchObject({
       cleanupIncomplete: true,
     });
-    expect(() => process.kill(workerPid, 0)).toThrow();
+    expect(() => process.kill(workerPid, 0)).toThrow(
+      expect.objectContaining({ code: "ESRCH" }),
+    );
     expect(result.error.cleanupResources).toEqual([ownedPath]);
     expect(result.error.cleanupIncomplete).toBe(true);
     rootRemovalAllowed = true;
