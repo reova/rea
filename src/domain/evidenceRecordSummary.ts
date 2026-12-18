@@ -7,10 +7,12 @@ import {
   evidenceLocalTarget,
   evidenceSchema,
   indexEvidenceById,
+  isImmutableEvidence,
   type Evidence,
 } from "./evidence.js";
 import type { EvidenceBundle } from "./evidenceBundle.js";
 import type { InvestigationStatistics } from "./investigationLifecycle.js";
+import { annotatedDossierMetadataSchema } from "./native/nativeFunctionAnnotations.js";
 import { nativeValueFlowMetadataSchema } from "./native/nativeValueFlow.js";
 
 export interface EvidenceInspectionRecords {
@@ -35,6 +37,13 @@ const nativeMetadataSchema = z.object({
   procedure: z.object({ address: z.string(), name: z.string().nullish() }),
   native_value_flow: z.unknown().optional(),
 });
+
+const nativeMetadataFor = (evidence: Evidence) =>
+  evidence.operation === "analyze_function"
+    ? nativeMetadataSchema
+    : evidence.operation === "annotate_native_function"
+      ? annotatedDossierMetadataSchema
+      : undefined;
 
 const nativeSummarySchema = z.discriminatedUnion("available", [
   z.strictObject({
@@ -104,19 +113,24 @@ export type EvidenceBundleSummary = z.infer<typeof evidenceBundleSummarySchema>;
 type NativeMetadata = z.infer<typeof nativeMetadataSchema>;
 
 const readNativeMetadata = (evidence: Evidence) => {
-  if (evidence.operation !== "analyze_function") return undefined;
-  const parsed = nativeMetadataSchema.safeParse(evidence.normalized_result);
-  return parsed.success ? parsed.data : undefined;
+  const parsed = nativeMetadataFor(evidence)?.safeParse(
+    evidence.normalized_result,
+  );
+  return parsed?.success ? parsed.data : undefined;
 };
 
 const nativeSummary = (
   evidence: Evidence,
   native = readNativeMetadata(evidence),
 ): z.infer<typeof nativeSummarySchema> => {
-  if (evidence.operation !== "analyze_function")
-    return { available: false, reason: "different-operation" };
   if (native === undefined)
-    return { available: false, reason: "not-recorded-or-incompatible" };
+    return {
+      available: false,
+      reason:
+        nativeMetadataFor(evidence) === undefined
+          ? "different-operation"
+          : "not-recorded-or-incompatible",
+    };
   const flow =
     native.native_value_flow == null
       ? undefined
@@ -238,6 +252,51 @@ const recordSource = (
   };
 };
 
+const distinctSummaryLinks = (links: readonly string[]) =>
+  links.length < 2 ? links : new Set(links);
+
+const summaryLinkTargets = new WeakMap<
+  readonly Evidence[],
+  ReadonlyMap<string, number> | null
+>();
+
+const retainedLinkTargets = (
+  records: readonly Evidence[],
+): ReadonlyMap<string, number> | undefined => {
+  const cached = summaryLinkTargets.get(records);
+  if (cached != null) return cached;
+  if (!Object.isFrozen(records)) return undefined;
+  if (cached === undefined) {
+    summaryLinkTargets.set(records, null);
+    return undefined;
+  }
+  if (!records.every(isImmutableEvidence)) return undefined;
+  const targets = new Map<string, number>();
+  for (const record of records) {
+    const links = record.evidence_links;
+    for (const id of distinctSummaryLinks(links))
+      targets.set(id, (targets.get(id) ?? 0) + 1);
+  }
+  summaryLinkTargets.set(records, targets);
+  return targets;
+};
+
+const summaryRow = (
+  evidence: Evidence,
+  native?: NativeMetadata,
+): EvidenceBundleSummary["records"][number] => ({
+  evidence_id: evidence.evidence_id,
+  subject: evidence.subject,
+  provider: evidence.provider,
+  operation: evidence.operation,
+  confidence: evidence.confidence,
+  authority: evidence.authority,
+  analysis_profile_digest: evidence.analysis_profile?.digest ?? null,
+  retention: "complete-record",
+  limitation_count: evidence.limitations.length,
+  native_dossier: nativeSummary(evidence, native),
+});
+
 export const summarizeEvidenceBundle = (
   source: EvidenceRecordSource,
   filters: EvidenceRecordFilters = {},
@@ -252,33 +311,47 @@ export const summarizeEvidenceBundle = (
   let matchingRecords = 0;
   let directLinks = 0;
   let missingDirectLinks = 0;
-  for (const evidence of bundle.records) {
-    const native = matchEvidence(evidence, filters);
-    if (native === false) continue;
-    for (const link of new Set(evidence.evidence_links)) {
-      directLinks += 1;
-      if (!bundle.hasEvidence(link)) missingDirectLinks += 1;
+  const selection = selectedFilters(filters);
+  const targets =
+    paged &&
+    filters.evidence_id === undefined &&
+    filters.operation === undefined &&
+    filters.target_sha256 === undefined &&
+    filters.analysis_profile_digest === undefined &&
+    filters.procedure_address === undefined &&
+    Number.isSafeInteger(offset) &&
+    offset >= 0 &&
+    Number.isSafeInteger(limit) &&
+    limit >= 0 &&
+    ("evidenceForAnalysis" in source || "unknownRevisions" in source)
+      ? retainedLinkTargets(bundle.records)
+      : undefined;
+  if (targets !== undefined) {
+    matchingRecords = bundle.records.length;
+    for (const [id, count] of targets) {
+      directLinks += count;
+      if (!bundle.hasEvidence(id)) missingDirectLinks += count;
     }
-    const selected =
-      !paged || (matchingRecords >= offset && records.length < limit);
-    matchingRecords += 1;
-    if (!selected) continue;
-    records.push({
-      evidence_id: evidence.evidence_id,
-      subject: evidence.subject,
-      provider: evidence.provider,
-      operation: evidence.operation,
-      confidence: evidence.confidence,
-      authority: evidence.authority,
-      analysis_profile_digest: evidence.analysis_profile?.digest ?? null,
-      retention: "complete-record",
-      limitation_count: evidence.limitations.length,
-      native_dossier: nativeSummary(evidence, native),
-    });
+    for (const evidence of bundle.records.slice(offset, offset + limit))
+      records.push(summaryRow(evidence));
+  } else {
+    for (const evidence of bundle.records) {
+      const native = matchEvidence(evidence, filters);
+      if (native === false) continue;
+      for (const link of distinctSummaryLinks(evidence.evidence_links)) {
+        directLinks += 1;
+        if (!bundle.hasEvidence(link)) missingDirectLinks += 1;
+      }
+      const selected =
+        !paged || (matchingRecords >= offset && records.length < limit);
+      matchingRecords += 1;
+      if (!selected) continue;
+      records.push(summaryRow(evidence, native));
+    }
   }
   return {
     kind: "evidence-bundle-summary",
-    filters: selectedFilters(filters),
+    filters: selection,
     total_retained_records: bundle.total,
     matching_records: matchingRecords,
     unknown_revisions: bundle.unknownRevisions,
@@ -449,6 +522,26 @@ const linkSource = (source: EvidenceRecordSource, evidenceId?: string) => {
   };
 };
 
+const followRetainedLinks = (
+  pending: Evidence[],
+  examined: Set<string>,
+  getEvidence: (id: string) => Evidence | undefined,
+  linkedRecords?: Evidence[],
+): void => {
+  while (pending.length > 0) {
+    const record = pending.pop();
+    if (record === undefined) break;
+    for (const link of record.evidence_links) {
+      if (examined.has(link)) continue;
+      const linked = getEvidence(link);
+      if (linked === undefined) continue;
+      examined.add(link);
+      pending.push(linked);
+      linkedRecords?.push(linked);
+    }
+  }
+};
+
 export const inspectEvidenceLinks = (
   source: EvidenceRecordSource,
   filters: EvidenceRecordFilters = {},
@@ -475,6 +568,9 @@ export const inspectEvidenceLinks = (
       ? source
       : undefined;
   const bundle = linkSource(source, evidenceId);
+  const allRoots =
+    traversal === "retained-closure" &&
+    Object.keys(selectedFilters(filters)).length === 0;
   const examined =
     traversal === "direct" && bundle.uniqueRecords()
       ? undefined
@@ -486,21 +582,16 @@ export const inspectEvidenceLinks = (
     for (const evidence of bundle.records) {
       if (matchEvidence(evidence, filters) === false) continue;
       examined.add(evidence.evidence_id);
-      if (traversal === "retained-closure") pending.push(evidence);
+      if (traversal === "retained-closure" && !allRoots) pending.push(evidence);
     }
     matching = examined.size;
-    while (pending.length > 0) {
-      const record = pending.pop();
-      if (record === undefined) break;
-      for (const link of record.evidence_links) {
-        if (examined.has(link)) continue;
-        const linked = bundle.getEvidence(link);
-        if (linked === undefined) continue;
-        examined.add(link);
-        pending.push(linked);
-        if (pointLookup !== undefined) linkedRecords.push(linked);
-      }
-    }
+    if (pending.length > 0)
+      followRetainedLinks(
+        pending,
+        examined,
+        bundle.getEvidence,
+        pointLookup === undefined ? undefined : linkedRecords,
+      );
   }
   const rows: EvidenceLinkInspection["rows"] = [];
   const counts = { total: 0, retained: 0, missing: 0 };
@@ -522,6 +613,13 @@ export const inspectEvidenceLinks = (
     } else if (!examined.has(id)) continue;
     const links = evidence.evidence_links;
     for (const link of links.length < 2 ? links : uniqueSorted(links)) {
+      if (allRoots && examined !== undefined && !examined.has(link)) {
+        const linked = bundle.getEvidence(link);
+        if (linked !== undefined) {
+          examined.add(link);
+          followRetainedLinks([linked], examined, bundle.getEvidence);
+        }
+      }
       const selected =
         linkedEvidenceId === undefined || link === linkedEvidenceId;
       if (!selected && traversal === "direct") continue;
