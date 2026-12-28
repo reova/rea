@@ -90,7 +90,11 @@ it("uploads the test runtime when portable tests or SQLite need it", async () =>
 });
 
 it("looks up a baseline only when main selection can use it", async () => {
-  const steps = (await workflow()).changes!.steps!;
+  const changes = (await workflow()).changes!;
+  const steps = changes.steps!;
+  const { CI_COMPARE_MAIN } = z
+    .object({ CI_COMPARE_MAIN: z.string() })
+    .parse(changes.env);
   const qualification = steps.findIndex((step) => step.id === "qualification");
   const baseline = steps.findIndex((step) => step.id === "baseline");
   const plan = steps.findIndex((step) => step.id === "plan");
@@ -110,12 +114,15 @@ it("looks up a baseline only when main selection can use it", async () => {
     ["push", "", "", "true", "caller-sha", false],
     ["pull_request", "", "", "", "", false],
   ] as const) {
+    const compare = evaluateCondition(CI_COMPARE_MAIN, {
+      github: { event_name: event, event: { schedule } },
+      inputs: { source_sha: sourceSha },
+      vars: { REA_CI_FULL_ON_PUSH: fullOnPush },
+    });
     expect(
       evaluateCondition(condition, {
-        github: { event_name: event, event: { schedule } },
-        inputs: { source_sha: sourceSha },
+        env: { CI_COMPARE_MAIN: String(compare) },
         steps: { qualification: { outputs: { run_full: runFull } } },
-        vars: { REA_CI_FULL_ON_PUSH: fullOnPush },
       }),
     ).toBe(expected);
   }
@@ -372,7 +379,7 @@ it("starts source feedback before build and requires both groups without waiving
   const sourceStep = sourceJob?.steps?.find(
     (step) =>
       step.run ===
-      "node --run test:fast -- --reporter=default --reporter=./scripts/ci/coverage-blob-reporter.mjs",
+      "node --run test:fast -- --reporter=default --reporter=./scripts/ci/test-blob-reporter.mjs",
   );
   const minutes = z.number().int().positive();
   expect(minutes.parse(sourceJob?.["timeout-minutes"])).toBeGreaterThan(
@@ -525,19 +532,36 @@ it("collects basic CI telemetry independently of optional failure attribution", 
   }
 });
 
-it("limits job-local Node bytecode reuse to the complete fast suite", async () => {
+it("reuses job-local Node bytecode in complete fast runs and multi-shard selections", async () => {
   const jobs = await workflow();
   for (const [job, id] of [
     ["test-source", "source"],
     ["test-shard", "built"],
     ["test-shard-broad", "built"],
   ] as const) {
-    const cached = jobs[job]?.steps?.filter(
+    const cached = jobs[job]!.steps!.filter(
       (step) => step.env?.NODE_COMPILE_CACHE !== undefined,
     );
-    expect(cached, job).toMatchObject([
-      { id, env: { NODE_COMPILE_CACHE: "${{ runner.temp }}/vitest-bytecode" } },
-    ]);
+    expect(
+      cached.map((step) => step.id),
+      job,
+    ).toEqual(id === "source" ? [id] : [id, "selected"]);
+    expect(cached[0]!.env?.NODE_COMPILE_CACHE, job).toBe(
+      "${{ runner.temp }}/vitest-bytecode",
+    );
+    if (id === "source") continue;
+    const expression = cached[1]!.env?.NODE_COMPILE_CACHE;
+    for (const shard of ["1/1", "1/2", "2/2", "8/8"]) {
+      const cache = conditionValue(expression, {
+        matrix: { shard },
+        runner: { temp: "/runner/temp" },
+        format: (template: string, value: string) =>
+          template.replace("{0}", value),
+      });
+      expect(cache, shard).toBe(
+        shard === "1/1" ? "" : "/runner/temp/vitest-bytecode",
+      );
+    }
   }
 });
 
@@ -605,7 +629,7 @@ it("merges source and built reports exactly once using the workflow's shard matr
     new URL("../../../node_modules/vitest/vitest.mjs", import.meta.url),
   );
   const blobReporter = fileURLToPath(
-    new URL("../../../scripts/ci/coverage-blob-reporter.mjs", import.meta.url),
+    new URL("../../../scripts/ci/test-blob-reporter.mjs", import.meta.url),
   );
   const progressReporter = fileURLToPath(
     new URL("../../../scripts/ci/test-progress-reporter.mjs", import.meta.url),
