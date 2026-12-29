@@ -1,3 +1,39 @@
+export const LANE_PATHS = "scripts/ci/scopes.mjs";
+export const TEST_OWNERS = "scripts/ci/test-owners.mjs";
+export const TEST_REFERENCES = "scripts/ci/test-references.mjs";
+export const CHANGE_PLAN_INPUTS = [
+  "scripts/ci/change-plan.mjs",
+  "scripts/ci/change-plan.d.mts",
+];
+export const CI_TEST_DOCS = new Set([
+  "CHANGELOG.md",
+  "docs/development/testing.md",
+  "docs/testing-lanes.md",
+]);
+export const CACHE_RETENTION_WORKFLOW = ".github/workflows/cache-retention.yml";
+export const CACHE_RETENTION_SCRIPT = "scripts/ci/cache-retention.mjs";
+export const CI_CHANGE_SCOPE_TEST =
+  "tests/boundary/filesystem/ciChangeScope.test.ts";
+export const CI_TEST_SELECTION_TEST =
+  "tests/evaluation/ciTestSelection.test.ts";
+export const SELECTION_TEST_FIXTURES = {
+  curated: "tests/evaluation/reasonMarker.test.ts",
+  shared: "tests/evaluation/recordPredicateGuard.test.ts",
+  affected: "tests/evaluation/moduleReExportGuard.test.ts",
+};
+export const CURATED_WINDOWS_TEST =
+  "tests/process-global/curatedWindowsLane.test.ts";
+export const WINDOWS_PACKAGE_TESTS = [
+  "tests/boundary/filesystem/directoryArtifactReaderOpen.test.ts",
+  "tests/boundary/filesystem/javascriptPackagePrecedence.test.ts",
+  "tests/boundary/filesystem/javascriptArtifactContentIdentity.test.ts",
+  "tests/boundary/process/sourceMapUncHosts.test.ts",
+];
+export const PLATFORM_GATE_INPUTS = [
+  "scripts/ci/darwin-gate-candidates.mjs",
+  "scripts/ci/darwin-gated-tests.mjs",
+];
+
 const NATIVE_PROCESS_INPUTS = [
   "src/platform/HostPlatform.ts",
   "src/process/OwnedCommand.ts",
@@ -141,6 +177,14 @@ const VERIFIER_COMMAND_INPUTS = [
   VERIFIER_COMMAND_OWNER,
 ];
 
+export const SQLITE_TEST_INPUTS = [
+  "src/application/sqlite/**",
+  "tests/boundary/sqlite/**",
+  "tests/fixtures/sqlite/**",
+  "tests/acceptance/sqliteDatabaseCli.test.ts",
+  "tests/boundary/mcp/serverLifecycleMcp.test.ts",
+];
+
 export const PATH_SCOPES = {
   python: [
     "bridge/**/*.py",
@@ -252,6 +296,7 @@ export const PATH_SCOPES = {
     "src/server/debuggerToolBindings.ts",
     "tests/boundary/mcp/rizin*.test.ts",
     "tests/boundary/mcp/debuggerExternalMutationLifecycleMcp.test.ts",
+    "tests/fixtures/canonicalOutputSchema.ts",
     "tests/fixtures/debuggerMcp.ts",
     "tests/boundary/providers/CutterBridge*.test.ts",
     "tests/boundary/providers/cutterBridgeProducer.test.ts",
@@ -396,10 +441,9 @@ export const PATH_SCOPES = {
     "tests/conformance/native/keyed-archive.swift",
     "tests/conformance/native/keyed-archive-integers.swift",
     "tests/conformance/native/keyed-archive-uid-root.swift",
-    "scripts/ci/darwin-gated-tests.mjs",
+    ...PLATFORM_GATE_INPUTS,
     "scripts/ci/apple-native-test-inventory.mjs",
     "scripts/ci/prepare-apple-test-helper.mjs",
-    "scripts/ci/darwin-gate-candidates.mjs",
     "tests/boundary/filesystem/ciDarwinGatedTests.test.ts",
     "tests/acceptance/artifactDmgAttachmentRecoveryCli.test.ts",
     "tests/boundary/providers/native/nativeDmgArtifactReader.test.ts",
@@ -487,7 +531,7 @@ export const PATH_SCOPES = {
     "tests/process-global/portableCommand.test.ts",
     "tests/boundary/cli/portableLauncherTrace.test.ts",
     "tests/process-global/portableInventory.test.ts",
-    "tests/process-global/curatedWindowsLane.test.ts",
+    CURATED_WINDOWS_TEST,
     "tests/acceptance/windowsProcessModulePathsCli.test.ts",
     "src/desktop/AgentEnvBridgeSources.ts",
     "src/ghidra/GhidraBridgeSources.ts",
@@ -631,17 +675,14 @@ export const PATH_SCOPES = {
     "src/application/Update.test.ts",
     "tests/process-global/updateMaintenance.test.ts",
     "tests/conformance/providers/ghidra/realGhidraWindowsWorkflow.test.ts",
-    "tests/boundary/filesystem/directoryArtifactReaderOpen.test.ts",
-    "tests/boundary/filesystem/javascriptPackagePrecedence.test.ts",
-    "tests/boundary/filesystem/javascriptArtifactContentIdentity.test.ts",
-    "tests/boundary/process/sourceMapUncHosts.test.ts",
+    ...WINDOWS_PACKAGE_TESTS,
   ],
   sqlite: [
     "src/sqlite/**",
     "src/domain/sqlite/**",
     "src/domain/sqliteFormat.ts",
     "src/contracts/sqlite/**",
-    "src/application/sqlite/**",
+    ...SQLITE_TEST_INPUTS,
     "src/ports/sqlite/**",
     "src/composition/capabilityServices.ts",
     "src/composition/sqlite.ts",
@@ -683,10 +724,6 @@ export const PATH_SCOPES = {
     "src/contracts/cliCommandNames.ts",
     "src/cliLogging.ts",
     "src/cli/commandCancellation.ts",
-    "tests/boundary/sqlite/**",
-    "tests/fixtures/sqlite/**",
-    "tests/acceptance/sqliteDatabaseCli.test.ts",
-    "tests/boundary/mcp/serverLifecycleMcp.test.ts",
     ".github/workflows/sqlite-runtime.yml",
   ],
   browser: [
