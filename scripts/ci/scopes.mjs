@@ -54,6 +54,7 @@ const DARWIN_PROCESS_INPUTS = [
 const WINDOWS_PROCESS_INPUTS = [
   ...NATIVE_PROCESS_INPUTS,
   "src/process/Windows*.ts",
+  "src/process/JavaScriptWorkerLaunch.ts",
   "src/process/JavaScriptWorkerMemoryLimit.ts",
   "src/process/PrivateRuntimeRoot.ts",
   "src/adb/AdbConfiguration.ts",
@@ -104,7 +105,13 @@ const UBUNTU_ARCHIVE_ACTION =
   ".github/actions/ubuntu-archive/action.{yml,yaml}";
 const HOST_APT_PACKAGES_ACTION =
   ".github/actions/host-apt-packages/action.{yml,yaml}";
-const BROWSER_FIXTURE_STARTUP = "scripts/lib/browser-process-startup.mts";
+const BROWSER_STARTUP_DEADLINE = "src/process/ProviderDeadline.ts";
+const BROWSER_FIXTURE_LIFECYCLE_INPUTS = [
+  "scripts/lib/browser-process-startup.mts",
+  BROWSER_STARTUP_DEADLINE,
+  "src/domain/deadline.ts",
+  "src/kernel/RetryableClose.ts",
+];
 const CHROME_VERIFICATION_ACTIONS = [
   PROVIDER_VERIFICATION_PREPARE_ACTION,
   ".github/actions/prepare-google-chrome/action.{yml,yaml}",
@@ -152,6 +159,7 @@ const ARTIFACT_VERIFIER_INPUTS = [
 const CLI_LAUNCHER_INPUTS = [
   "scripts/rea.mjs",
   "scripts/lib/cli-compiled-runtime.mjs",
+  "scripts/lib/cli-dispatch.mjs",
   "scripts/lib/cli-process-environment.mjs",
   "scripts/lib/runtime-admission.mjs",
   "scripts/lib/runtime-admission.d.mts",
@@ -588,7 +596,7 @@ export const PATH_SCOPES = {
     "src/application/SupportedClients.ts",
     "src/application/SupportedClientLocations.ts",
     "src/application/ClientConfigRoots.ts",
-    "src/application/MsixPackageStorage.ts",
+    "src/filesystem/MsixPackageStorage.ts",
     "src/application/Uninstall*.ts",
     "src/application/ClientConfiguration*.ts",
     "src/application/ClientRegistration*.ts",
@@ -737,7 +745,7 @@ export const PATH_SCOPES = {
     ".github/workflows/real-browser.yml",
     PACKAGE_COMMAND_VERIFIER_INPUTS,
     ...CHROME_VERIFICATION_ACTIONS,
-    BROWSER_FIXTURE_STARTUP,
+    ...BROWSER_FIXTURE_LIFECYCLE_INPUTS,
     "scripts/verify-real-browser.mjs",
     VERIFIER_SOURCE_LOADER,
     "scripts/verify-browser-network.mjs",
@@ -1037,7 +1045,7 @@ export const PATH_SCOPES = {
     "src/domain/browserObservation.ts",
     ".github/workflows/real-web-runtime.yml",
     ...CHROME_VERIFICATION_ACTIONS,
-    BROWSER_FIXTURE_STARTUP,
+    ...BROWSER_FIXTURE_LIFECYCLE_INPUTS,
     "scripts/verify-browser-runtime.mjs",
     VERIFIER_SOURCE_LOADER,
     "scripts/lib/browser-verifier-mcp.mjs",
@@ -1076,7 +1084,7 @@ export const PATH_SCOPES = {
     ".github/workflows/real-web-source-map.yml",
     PACKAGE_COMMAND_VERIFIER_INPUTS,
     ...CHROME_VERIFICATION_ACTIONS,
-    BROWSER_FIXTURE_STARTUP,
+    ...BROWSER_FIXTURE_LIFECYCLE_INPUTS,
     "scripts/verify-browser-source-maps.mjs",
     VERIFIER_SOURCE_LOADER,
     "scripts/lib/browser-verifier-mcp.mjs",
@@ -1281,7 +1289,9 @@ export const EARLY_INPUTS = {
     "scripts/lib/test-projects.mjs",
     "vitest.config.ts",
   ],
-  browser: ARTIFACT_VERIFIER_INPUTS,
+  browser: [...ARTIFACT_VERIFIER_INPUTS, BROWSER_STARTUP_DEADLINE],
+  web_runtime: [BROWSER_STARTUP_DEADLINE],
+  web_source_map: [BROWSER_STARTUP_DEADLINE],
   apk_signature: [CANONICAL_OUTPUT_SCHEMA],
   javascript_recovery: VERIFIER_FIXTURE_LIFECYCLE_INPUTS,
   recorded_crash: VERIFIER_FIXTURE_LIFECYCLE_INPUTS,
